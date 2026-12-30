@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">药客通</string>
+    <string name="app_subtitle">药店客户与复购经营分析</string>
+    <string name="tab_dashboard">经营看板</string>
+    <string name="tab_customers">客户档案</string>
+    <string name="tab_drugs">药品排行</string>
+    <string name="tab_orders">采购处方</string>
+    <string name="action_load_demo">一键加载演示数据</string>
+    <string name="action_clear_data">清空本地数据</string>
+    <string name="action_new_order">采购开单</string>
+    <string name="action_add_customer">新增客户</string>
+    <string name="action_add_drug">新增药品</string>
+    <string name="action_save">保存</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_back">返回</string>
+    <string name="cd_hero_banner">药店经营数据横幅</string>
+    <string name="cd_empty_state">暂无数据插画</string>
+</resources>

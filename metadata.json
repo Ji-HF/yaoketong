@@ -1,0 +1,6 @@
+{
+  "name": "药客通",
+  "description": "药店客户管理与经营分析应用，记录客户采购、处方药档案与社保信息，并统计客户复购率、药品复购率、单品销量与销售额排行榜。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
