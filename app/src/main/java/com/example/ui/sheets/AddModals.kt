@@ -45,9 +45,15 @@ import com.example.data.local.CustomerEntity
 import com.example.data.local.DrugEntity
 import com.example.data.local.PharmacyConstants
 import com.example.data.local.PurchaseRecordEntity
+import com.example.data.local.StorePromotionEntity
+import com.example.domain.PharmacyAnalytics
 import com.example.ui.components.formatCurrency
 import com.example.ui.theme.RxBadgeBg
 import com.example.ui.theme.RxBadgeText
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -760,6 +766,233 @@ fun PurchaseFormSheet(
                         .testTag("save_purchase_button")
                 ) {
                     Text("确认开单入账")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PromotionFormSheet(
+    existing: StorePromotionEntity?,
+    onDismiss: () -> Unit,
+    onSave: (StorePromotionEntity) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
+    val todayMillis = remember { PharmacyAnalytics.normalizeDayStart(System.currentTimeMillis()) }
+
+    val initialStart = existing?.startDateMillis ?: todayMillis
+    val initialDuration = if (existing != null) {
+        val diff = ((PharmacyAnalytics.normalizeDayStart(existing.endDateMillis) -
+            PharmacyAnalytics.normalizeDayStart(existing.startDateMillis)) / (1000L * 60L * 60L * 24L)).toInt()
+        (diff + 1).coerceIn(1, 60)
+    } else {
+        1
+    }
+
+    var title by remember { mutableStateOf(existing?.title ?: "今日门店促销活动") }
+    var promoType by remember { mutableStateOf(existing?.promoType ?: PharmacyConstants.promoTypes.first()) }
+    var startDateText by remember { mutableStateOf(dateFmt.format(Date(initialStart))) }
+    var durationDays by remember { mutableStateOf(initialDuration) }
+    var discountRule by remember { mutableStateOf(existing?.discountRule ?: "") }
+    var notes by remember { mutableStateOf(existing?.notes ?: "") }
+
+    fun setDaysAgoPreset(daysAgo: Int, spanDays: Int) {
+        val cal = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -daysAgo)
+        }
+        startDateText = dateFmt.format(cal.time)
+        durationDays = spanDays
+    }
+
+    val parsedStartDate: Long? = remember(startDateText) {
+        try {
+            val trimmed = startDateText.trim()
+            if (trimmed.length != 10) null
+            else {
+                dateFmt.isLenient = false
+                dateFmt.parse(trimmed)?.time?.let { PharmacyAnalytics.normalizeDayStart(it) }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    val computedEndMillis = remember(parsedStartDate, durationDays) {
+        parsedStartDate?.let { start ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = start
+                add(Calendar.DAY_OF_YEAR, (durationDays - 1).coerceAtLeast(0))
+            }
+            PharmacyAnalytics.normalizeDayEnd(cal.timeInMillis)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (existing == null) "记录门店促销活动" else "编辑门店活动记录",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("活动名称 *") },
+                placeholder = { Text("例如：慢病会员日满减、今日进店特惠") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("promo_title_input")
+            )
+
+            Text("活动类型", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PharmacyConstants.promoTypes.forEach { type ->
+                    FilterChip(
+                        selected = promoType == type,
+                        onClick = { promoType = type },
+                        label = { Text(type) }
+                    )
+                }
+            }
+
+            Text("快速选择日期", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = startDateText == dateFmt.format(Date(todayMillis)) && durationDays == 1,
+                    onClick = { setDaysAgoPreset(0, 1) },
+                    label = { Text("仅今天") },
+                    modifier = Modifier.testTag("promo_preset_today")
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { setDaysAgoPreset(1, 1) },
+                    label = { Text("昨天") }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { setDaysAgoPreset(2, 3) },
+                    label = { Text("近3天") }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { setDaysAgoPreset(6, 7) },
+                    label = { Text("近7天") }
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = startDateText,
+                    onValueChange = { startDateText = it.take(10) },
+                    label = { Text("开始日期 (YYYY-MM-DD)") },
+                    isError = parsedStartDate == null,
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .testTag("promo_start_date_input")
+                )
+                OutlinedTextField(
+                    value = durationDays.toString(),
+                    onValueChange = { raw ->
+                        val parsed = raw.filter { ch -> ch.isDigit() }.take(2).toIntOrNull()
+                        if (parsed != null) durationDays = parsed.coerceIn(1, 60)
+                    },
+                    label = { Text("持续天数") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(0.7f)
+                        .testTag("promo_duration_input")
+                )
+            }
+
+            if (parsedStartDate != null && computedEndMillis != null) {
+                Text(
+                    text = "活动周期：${dateFmt.format(Date(parsedStartDate))} 至 ${dateFmt.format(Date(computedEndMillis))}（共${durationDays}天），期间订单将自动归入活动增效分析。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Text(
+                    text = "请按 YYYY-MM-DD 格式填写有效日期（例如 2026-12-29）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            OutlinedTextField(
+                value = discountRule,
+                onValueChange = { discountRule = it },
+                label = { Text("优惠力度 / 活动内容") },
+                placeholder = { Text("例如：满100减20、会员9折、免费测血压") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("promo_rule_input")
+            )
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("复盘备注（选填）") },
+                placeholder = { Text("例如：天气、客流反馈、主推药品等") },
+                minLines = 2,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("取消") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    enabled = title.trim().isNotEmpty() && parsedStartDate != null && computedEndMillis != null,
+                    onClick = {
+                        val start = parsedStartDate ?: return@Button
+                        val end = computedEndMillis ?: return@Button
+                        onSave(
+                            StorePromotionEntity(
+                                id = existing?.id ?: 0L,
+                                title = title.trim(),
+                                promoType = promoType,
+                                startDateMillis = start,
+                                endDateMillis = end,
+                                discountRule = discountRule.trim(),
+                                notes = notes.trim(),
+                                createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("save_promotion_button")
+                ) {
+                    Text("保存活动记录")
                 }
             }
         }

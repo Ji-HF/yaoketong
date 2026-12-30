@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.CustomerEntity
 import com.example.data.local.DrugEntity
 import com.example.data.local.PurchaseRecordEntity
+import com.example.data.local.StorePromotionEntity
 import com.example.data.repository.PharmacyRepository
 import com.example.domain.PharmacyAnalytics
 import com.example.domain.StoreAnalyticsSnapshot
@@ -69,9 +70,10 @@ class PharmacyViewModel(
     val analytics: StateFlow<StoreAnalyticsSnapshot> = combine(
         repository.customers,
         repository.drugs,
-        repository.purchaseRecords
-    ) { customers, drugs, records ->
-        PharmacyAnalytics.compute(customers, drugs, records)
+        repository.purchaseRecords,
+        repository.promotions
+    ) { customers, drugs, records, promotions ->
+        PharmacyAnalytics.compute(customers, drugs, records, promotions)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
@@ -208,10 +210,48 @@ class PharmacyViewModel(
         }
     }
 
+    fun quickMarkTodayPromotion() {
+        viewModelScope.launch {
+            if (analytics.value.promotionOverview.todayActivePromotions.isNotEmpty()) {
+                _messages.tryEmit("今天已标记门店活动，可点击编辑完善活动详情")
+                return@launch
+            }
+            val now = System.currentTimeMillis()
+            repository.savePromotion(
+                StorePromotionEntity(
+                    title = "今日门店促销活动",
+                    promoType = "会员日",
+                    startDateMillis = PharmacyAnalytics.normalizeDayStart(now),
+                    endDateMillis = PharmacyAnalytics.normalizeDayEnd(now),
+                    discountRule = "今日门店特惠（可点击编辑补充优惠内容）",
+                    notes = "手动一键标记今日活动"
+                )
+            )
+            _messages.tryEmit("已一键标记今天搞活动，今日销售额将自动纳入活动增效对比")
+        }
+    }
+
+    fun savePromotion(promotion: StorePromotionEntity) {
+        viewModelScope.launch {
+            repository.savePromotion(promotion)
+            _messages.tryEmit(
+                if (promotion.id == 0L) "已记录门店活动「${promotion.title}」"
+                else "已更新门店活动「${promotion.title}」"
+            )
+        }
+    }
+
+    fun deletePromotion(promotion: StorePromotionEntity) {
+        viewModelScope.launch {
+            repository.deletePromotion(promotion)
+            _messages.tryEmit("已删除活动记录「${promotion.title}」")
+        }
+    }
+
     fun loadDemoDataset() {
         viewModelScope.launch {
             repository.loadDemoDataset()
-            _messages.tryEmit("已导入药店演示数据（8位客户、13款药品及库存、近12个月采购与处方记录）")
+            _messages.tryEmit("已导入药店演示数据（8位客户、13款药品、跨年24个月订单与4场门店促销活动）")
         }
     }
 

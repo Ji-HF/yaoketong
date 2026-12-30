@@ -3,6 +3,7 @@ package com.example.domain
 import com.example.data.local.CustomerEntity
 import com.example.data.local.DrugEntity
 import com.example.data.local.PurchaseRecordEntity
+import com.example.data.local.StorePromotionEntity
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -89,7 +90,37 @@ data class MonthlySalesPoint(
     val orderCount: Int,
     val unitsSold: Int,
     val rxOrderCount: Int,
-    val insurancePaid: Double
+    val insurancePaid: Double,
+    val promotionCount: Int = 0,
+    val promotionTitles: List<String> = emptyList()
+)
+
+data class PromotionImpactStat(
+    val promotion: StorePromotionEntity,
+    val durationDays: Int,
+    val revenueDuringPromo: Double,
+    val ordersDuringPromo: Int,
+    val unitsDuringPromo: Int,
+    val dailyAvgRevenue: Double,
+    val baselineDailyRevenue: Double,
+    val liftPercent: Double?,
+    val isActiveToday: Boolean
+)
+
+data class PromotionOverview(
+    val totalPromotions: Int = 0,
+    val todayActivePromotions: List<StorePromotionEntity> = emptyList(),
+    val todayRevenue: Double = 0.0,
+    val todayOrders: Int = 0,
+    val promoDaysWithSales: Int = 0,
+    val totalPromoDays: Int = 0,
+    val promoTotalRevenue: Double = 0.0,
+    val promoTotalOrders: Int = 0,
+    val promoDailyAvgRevenue: Double = 0.0,
+    val normalSalesDaysCount: Int = 0,
+    val normalDailyAvgRevenue: Double = 0.0,
+    val overallLiftPercent: Double? = null,
+    val promotionStats: List<PromotionImpactStat> = emptyList()
 )
 
 data class AgeGroupStat(
@@ -114,6 +145,51 @@ data class InsuranceTypeStat(
     val customerCount: Int,
     val totalInsurancePaid: Double,
     val totalOrderAmount: Double
+)
+
+data class PeriodStats(
+    val label: String,
+    val revenue: Double,
+    val orderCount: Int,
+    val unitsSold: Int,
+    val insurancePaid: Double,
+    val rxOrderCount: Int
+)
+
+data class ComparisonMetric(
+    val title: String,
+    val current: PeriodStats,
+    val baseline: PeriodStats,
+    val revenueDelta: Double,
+    val revenueRatePercent: Double?,
+    val orderDelta: Int,
+    val orderRatePercent: Double?,
+    val unitsDelta: Int,
+    val unitsRatePercent: Double?
+)
+
+data class MonthlyComparisonRow(
+    val month: Int,
+    val currentRevenue: Double,
+    val baselineRevenue: Double,
+    val currentUnits: Int,
+    val baselineUnits: Int,
+    val ratePercent: Double?
+)
+
+data class MonthComparisonReport(
+    val year: Int,
+    val month: Int,
+    val current: PeriodStats,
+    val sameMonthYoY: ComparisonMetric,
+    val momComparison: ComparisonMetric
+)
+
+data class YearComparisonReport(
+    val year: Int,
+    val current: PeriodStats,
+    val yoyComparison: ComparisonMetric,
+    val monthlyBreakdown: List<MonthlyComparisonRow>
 )
 
 data class StoreAnalyticsSnapshot(
@@ -146,9 +222,11 @@ data class StoreAnalyticsSnapshot(
     val ageGroupStats: List<AgeGroupStat> = emptyList(),
     val diseaseCategoryStats: List<DiseaseCategoryStat> = emptyList(),
     val insuranceTypeStats: List<InsuranceTypeStat> = emptyList(),
-    val enrichedPurchases: List<EnrichedPurchase> = emptyList()
+    val enrichedPurchases: List<EnrichedPurchase> = emptyList(),
+    val promotions: List<StorePromotionEntity> = emptyList(),
+    val promotionOverview: PromotionOverview = PromotionOverview()
 ) {
-    val isEmpty: Boolean get() = totalCustomers == 0 && drugMetricsByVolume.isEmpty() && totalOrders == 0
+    val isEmpty: Boolean get() = totalCustomers == 0 && drugMetricsByVolume.isEmpty() && totalOrders == 0 && promotions.isEmpty()
 }
 
 object PharmacyAnalytics {
@@ -156,7 +234,8 @@ object PharmacyAnalytics {
     fun compute(
         customers: List<CustomerEntity>,
         drugs: List<DrugEntity>,
-        records: List<PurchaseRecordEntity>
+        records: List<PurchaseRecordEntity>,
+        promotions: List<StorePromotionEntity> = emptyList()
     ): StoreAnalyticsSnapshot {
         val customerMap = customers.associateBy { it.id }
         val drugMap = drugs.associateBy { it.id }
@@ -334,9 +413,10 @@ object PharmacyAnalytics {
             .firstOrNull()
             ?: customerMetrics.maxByOrNull { it.totalSpend }
 
-        // 4. Store-Wide Sales Trend (Last 6 Months & Last 12 Months)
-        val monthlyTrend = computeMonthlyTrend(records, monthCount = 6)
-        val monthlyTrend12 = computeMonthlyTrend(records, monthCount = 12)
+        // 4. Store-Wide Sales Trend (Last 6 Months & Last 12 Months) with Promotion Markers
+        val monthlyTrend = computeMonthlyTrend(records, promotions, monthCount = 6)
+        val monthlyTrend12 = computeMonthlyTrend(records, promotions, monthCount = 12)
+        val promotionOverview = computePromotionOverview(records, promotions)
 
         // 5. Customer Age Group Distribution
         val ageBuckets = listOf(
@@ -461,17 +541,42 @@ object PharmacyAnalytics {
             ageGroupStats = ageGroupStats,
             diseaseCategoryStats = diseaseCategoryStats,
             insuranceTypeStats = insuranceTypeStats,
-            enrichedPurchases = enrichedPurchases
+            enrichedPurchases = enrichedPurchases,
+            promotions = promotions,
+            promotionOverview = promotionOverview
         )
     }
 
     private fun computeMonthlyTrend(
         records: List<PurchaseRecordEntity>,
+        promotions: List<StorePromotionEntity>,
         monthCount: Int
     ): List<MonthlySalesPoint> {
         val keyFmt = SimpleDateFormat("yyyy-MM", Locale.CHINA)
         val labelFmt = SimpleDateFormat("M月", Locale.CHINA)
         val grouped = records.groupBy { keyFmt.format(Date(it.purchasedAt)) }
+
+        // Map promotions onto all YYYY-MM buckets they span
+        val promosByMonth = mutableMapOf<String, MutableList<StorePromotionEntity>>()
+        promotions.forEach { promo ->
+            val startCal = Calendar.getInstance().apply {
+                timeInMillis = promo.startDateMillis
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val endKey = keyFmt.format(Date(promo.endDateMillis.coerceAtLeast(promo.startDateMillis)))
+            var guard = 0
+            while (guard < 24) {
+                val curKey = keyFmt.format(startCal.time)
+                promosByMonth.getOrPut(curKey) { mutableListOf() }.add(promo)
+                if (curKey >= endKey) break
+                startCal.add(Calendar.MONTH, 1)
+                guard++
+            }
+        }
 
         val cal = Calendar.getInstance()
         cal.set(Calendar.DAY_OF_MONTH, 1)
@@ -484,6 +589,7 @@ object PharmacyAnalytics {
 
         return months.map { (key, label) ->
             val list = grouped[key].orEmpty()
+            val monthPromos = promosByMonth[key].orEmpty().distinctBy { it.id }
             MonthlySalesPoint(
                 yearMonthKey = key,
                 label = label,
@@ -491,8 +597,246 @@ object PharmacyAnalytics {
                 orderCount = list.size,
                 unitsSold = list.sumOf { it.quantity },
                 rxOrderCount = list.count { it.isPrescriptionOrder },
-                insurancePaid = list.sumOf { it.insurancePaidAmount }
+                insurancePaid = list.sumOf { it.insurancePaidAmount },
+                promotionCount = monthPromos.size,
+                promotionTitles = monthPromos.map { it.title }
             )
         }
+    }
+
+    private fun computePromotionOverview(
+        records: List<PurchaseRecordEntity>,
+        promotions: List<StorePromotionEntity>
+    ): PromotionOverview {
+        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+        val todayKey = dayFmt.format(Date(System.currentTimeMillis()))
+
+        val recordsByDay = records.groupBy { dayFmt.format(Date(it.purchasedAt)) }
+        val todayRecords = recordsByDay[todayKey].orEmpty()
+        val todayRevenue = todayRecords.sumOf { it.totalAmount }
+        val todayOrders = todayRecords.size
+
+        fun dayKeysForPromo(promo: StorePromotionEntity): Set<String> {
+            val start = normalizeDayStart(promo.startDateMillis)
+            val end = normalizeDayStart(promo.endDateMillis.coerceAtLeast(promo.startDateMillis))
+            val keys = linkedSetOf<String>()
+            val c = Calendar.getInstance().apply { timeInMillis = start }
+            var guard = 0
+            while (c.timeInMillis <= end && guard < 180) {
+                keys.add(dayFmt.format(c.time))
+                c.add(Calendar.DAY_OF_YEAR, 1)
+                guard++
+            }
+            if (keys.isEmpty()) keys.add(dayFmt.format(Date(start)))
+            return keys
+        }
+
+        val promoDayMap = promotions.associateWith { dayKeysForPromo(it) }
+        val allPromoDayKeys = promoDayMap.values.flatten().toSet()
+
+        val todayActivePromotions = promotions.filter { promo ->
+            todayKey in promoDayMap[promo].orEmpty()
+        }
+
+        // Baseline: average daily revenue on non-promotion sales days
+        val normalSalesDays = recordsByDay.filterKeys { it !in allPromoDayKeys }
+        val normalDaysCount = normalSalesDays.size
+        val normalTotalRevenue = normalSalesDays.values.sumOf { dayList -> dayList.sumOf { it.totalAmount } }
+        val normalDailyAvg = if (normalDaysCount > 0) normalTotalRevenue / normalDaysCount.toDouble() else 0.0
+
+        // Overall promotion sales across unique promo days
+        val promoRecords = records.filter { dayFmt.format(Date(it.purchasedAt)) in allPromoDayKeys }
+        val promoTotalRevenue = promoRecords.sumOf { it.totalAmount }
+        val promoTotalOrders = promoRecords.size
+        val promoDaysWithSales = recordsByDay.keys.count { it in allPromoDayKeys }
+        val totalPromoDays = allPromoDayKeys.size
+        // Compute promo daily average across promo days that have occurred up to today (or total unique promo days)
+        val elapsedPromoDays = allPromoDayKeys.count { it <= todayKey }.coerceAtLeast(if (allPromoDayKeys.isNotEmpty()) 1 else 0)
+        val effectivePromoDayDenominator = if (promoDaysWithSales > 0) promoDaysWithSales else elapsedPromoDays
+        val promoDailyAvg = if (effectivePromoDayDenominator > 0) {
+            promoTotalRevenue / effectivePromoDayDenominator.toDouble()
+        } else {
+            0.0
+        }
+        val overallLift = if (normalDailyAvg > 0.0 && effectivePromoDayDenominator > 0) {
+            ((promoDailyAvg - normalDailyAvg) / normalDailyAvg) * 100.0
+        } else {
+            null
+        }
+
+        val stats = promotions
+            .sortedByDescending { it.startDateMillis }
+            .map { promo ->
+                val keys = promoDayMap[promo].orEmpty()
+                val matched = keys.flatMap { k -> recordsByDay[k].orEmpty() }
+                val rev = matched.sumOf { it.totalAmount }
+                val daysWithSales = keys.count { k -> !recordsByDay[k].isNullOrEmpty() }
+                val duration = keys.size.coerceAtLeast(1)
+                val activeDaysDenom = if (daysWithSales > 0) daysWithSales else duration
+                val dailyAvg = rev / activeDaysDenom.toDouble()
+                val lift = if (normalDailyAvg > 0.0) {
+                    ((dailyAvg - normalDailyAvg) / normalDailyAvg) * 100.0
+                } else {
+                    null
+                }
+                PromotionImpactStat(
+                    promotion = promo,
+                    durationDays = duration,
+                    revenueDuringPromo = rev,
+                    ordersDuringPromo = matched.size,
+                    unitsDuringPromo = matched.sumOf { it.quantity },
+                    dailyAvgRevenue = dailyAvg,
+                    baselineDailyRevenue = normalDailyAvg,
+                    liftPercent = lift,
+                    isActiveToday = todayKey in keys
+                )
+            }
+
+        return PromotionOverview(
+            totalPromotions = promotions.size,
+            todayActivePromotions = todayActivePromotions,
+            todayRevenue = todayRevenue,
+            todayOrders = todayOrders,
+            promoDaysWithSales = promoDaysWithSales,
+            totalPromoDays = totalPromoDays,
+            promoTotalRevenue = promoTotalRevenue,
+            promoTotalOrders = promoTotalOrders,
+            promoDailyAvgRevenue = promoDailyAvg,
+            normalSalesDaysCount = normalDaysCount,
+            normalDailyAvgRevenue = normalDailyAvg,
+            overallLiftPercent = overallLift,
+            promotionStats = stats
+        )
+    }
+
+    fun normalizeDayStart(timestamp: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    fun normalizeDayEnd(timestamp: Long): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    fun availableYears(records: List<PurchaseRecordEntity>): List<Int> {
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        val years = mutableSetOf(currentYear, currentYear - 1)
+        val cal = Calendar.getInstance()
+        records.forEach { rec ->
+            cal.timeInMillis = rec.purchasedAt
+            years.add(cal.get(Calendar.YEAR))
+        }
+        return years.sortedDescending()
+    }
+
+    fun computeMonthComparison(
+        records: List<PurchaseRecordEntity>,
+        year: Int,
+        month: Int
+    ): MonthComparisonReport {
+        val current = aggregateMonth(records, year, month)
+        val lastYearSameMonth = aggregateMonth(records, year - 1, month)
+        val (prevYear, prevMonth) = if (month == 1) (year - 1) to 12 else year to (month - 1)
+        val previousMonth = aggregateMonth(records, prevYear, prevMonth)
+
+        return MonthComparisonReport(
+            year = year,
+            month = month,
+            current = current,
+            sameMonthYoY = buildComparison("同月比（同比去年${month}月）", current, lastYearSameMonth),
+            momComparison = buildComparison("环比（对比${prevYear}年${prevMonth}月）", current, previousMonth)
+        )
+    }
+
+    fun computeYearComparison(
+        records: List<PurchaseRecordEntity>,
+        year: Int
+    ): YearComparisonReport {
+        val current = aggregateYear(records, year)
+        val previousYear = aggregateYear(records, year - 1)
+        val monthlyBreakdown = (1..12).map { m ->
+            val curM = aggregateMonth(records, year, m)
+            val baseM = aggregateMonth(records, year - 1, m)
+            MonthlyComparisonRow(
+                month = m,
+                currentRevenue = curM.revenue,
+                baselineRevenue = baseM.revenue,
+                currentUnits = curM.unitsSold,
+                baselineUnits = baseM.unitsSold,
+                ratePercent = calcGrowthRate(curM.revenue, baseM.revenue)
+            )
+        }
+        return YearComparisonReport(
+            year = year,
+            current = current,
+            yoyComparison = buildComparison("同年比（对比${year - 1}年全年）", current, previousYear),
+            monthlyBreakdown = monthlyBreakdown
+        )
+    }
+
+    private fun aggregateMonth(records: List<PurchaseRecordEntity>, year: Int, month: Int): PeriodStats {
+        val cal = Calendar.getInstance()
+        val matched = records.filter { rec ->
+            cal.timeInMillis = rec.purchasedAt
+            cal.get(Calendar.YEAR) == year && (cal.get(Calendar.MONTH) + 1) == month
+        }
+        return PeriodStats(
+            label = "${year}年${month}月",
+            revenue = matched.sumOf { it.totalAmount },
+            orderCount = matched.size,
+            unitsSold = matched.sumOf { it.quantity },
+            insurancePaid = matched.sumOf { it.insurancePaidAmount },
+            rxOrderCount = matched.count { it.isPrescriptionOrder }
+        )
+    }
+
+    private fun aggregateYear(records: List<PurchaseRecordEntity>, year: Int): PeriodStats {
+        val cal = Calendar.getInstance()
+        val matched = records.filter { rec ->
+            cal.timeInMillis = rec.purchasedAt
+            cal.get(Calendar.YEAR) == year
+        }
+        return PeriodStats(
+            label = "${year}年",
+            revenue = matched.sumOf { it.totalAmount },
+            orderCount = matched.size,
+            unitsSold = matched.sumOf { it.quantity },
+            insurancePaid = matched.sumOf { it.insurancePaidAmount },
+            rxOrderCount = matched.count { it.isPrescriptionOrder }
+        )
+    }
+
+    private fun buildComparison(
+        title: String,
+        current: PeriodStats,
+        baseline: PeriodStats
+    ): ComparisonMetric {
+        return ComparisonMetric(
+            title = title,
+            current = current,
+            baseline = baseline,
+            revenueDelta = current.revenue - baseline.revenue,
+            revenueRatePercent = calcGrowthRate(current.revenue, baseline.revenue),
+            orderDelta = current.orderCount - baseline.orderCount,
+            orderRatePercent = calcGrowthRate(current.orderCount.toDouble(), baseline.orderCount.toDouble()),
+            unitsDelta = current.unitsSold - baseline.unitsSold,
+            unitsRatePercent = calcGrowthRate(current.unitsSold.toDouble(), baseline.unitsSold.toDouble())
+        )
+    }
+
+    private fun calcGrowthRate(current: Double, baseline: Double): Double? {
+        if (baseline <= 0.0) return null
+        return ((current - baseline) / baseline) * 100.0
     }
 }

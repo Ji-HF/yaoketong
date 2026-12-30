@@ -393,55 +393,79 @@ fun SalesTrendCanvasChart(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Column {
-                    Text(
-                        text = "${selected.yearMonthKey} 门店营收",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = formatCurrency(selected.revenue),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = primaryColor
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(horizontalAlignment = Alignment.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
                         Text(
-                            text = "订单/盒数",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "${selected.yearMonthKey} 门店营收",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "${selected.orderCount}单 · ${selected.unitsSold}盒",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = JetBrainsMonoFontFamily
+                            text = formatCurrency(selected.revenue),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
                             ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = primaryColor
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "医保支付",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "订单/盒数",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${selected.orderCount}单 · ${selected.unitsSold}盒",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "医保支付",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = formatCurrency(selected.insurancePaid),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily
+                                ),
+                                color = secondaryColor
+                            )
+                        }
+                    }
+                }
+                if (selected.promotionCount > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GmailLabelChip(
+                            text = "含${selected.promotionCount}场活动",
+                            containerColor = Color(0xFFFFF4E0),
+                            contentColor = Color(0xFFB45309)
                         )
                         Text(
-                            text = formatCurrency(selected.insurancePaid),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = JetBrainsMonoFontFamily
-                            ),
-                            color = secondaryColor
+                            text = selected.promotionTitles.joinToString(" / "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFB45309),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -543,20 +567,51 @@ fun SalesTrendCanvasChart(
                 )
             }
 
-            // Dots
+            // Dots + Golden Promotion Halo for months that had store activities
             coords.forEachIndexed { idx, pt ->
                 val isSel = idx == selectedIdx
+                val hasPromo = points[idx].promotionCount > 0
                 val outerR = if (isSel) 6.dp.toPx() else if (points.size > 8) 3.2.dp.toPx() else 4.dp.toPx()
                 val innerR = if (isSel) 4.dp.toPx() else if (points.size > 8) 2.2.dp.toPx() else 2.8.dp.toPx()
+                if (hasPromo) {
+                    drawCircle(
+                        color = GoldMedal.copy(alpha = 0.25f),
+                        radius = outerR + 4.dp.toPx(),
+                        center = pt
+                    )
+                }
                 drawCircle(
                     color = surfaceColor,
                     radius = outerR,
                     center = pt
                 )
                 drawCircle(
-                    color = primaryColor,
+                    color = if (hasPromo) GoldMedal else primaryColor,
                     radius = innerR,
                     center = pt
+                )
+            }
+        }
+
+        if (points.any { it.promotionCount > 0 }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(GoldMedal)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "橙色圆点表示当月有门店促销活动",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -583,18 +638,31 @@ fun SalesTrendCanvasChart(
                             shape = RoundedCornerShape(10.dp),
                             color = if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
                         ) {
-                            Text(
-                                text = pt.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
-                                ),
-                                color = if (isSel) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = pt.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                                    ),
+                                    color = if (isSel) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                if (pt.promotionCount > 0) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(GoldMedal)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -617,18 +685,31 @@ fun SalesTrendCanvasChart(
                             shape = RoundedCornerShape(10.dp),
                             color = if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
                         ) {
-                            Text(
-                                text = pt.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
-                                ),
-                                color = if (isSel) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = pt.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                                    ),
+                                    color = if (isSel) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                if (pt.promotionCount > 0) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(GoldMedal)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -9,9 +9,10 @@ import androidx.room.RoomDatabase
     entities = [
         CustomerEntity::class,
         DrugEntity::class,
-        PurchaseRecordEntity::class
+        PurchaseRecordEntity::class,
+        StorePromotionEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PharmacyDatabase : RoomDatabase() {

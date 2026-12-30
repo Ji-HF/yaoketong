@@ -37,12 +37,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.StorePromotionEntity
 import com.example.domain.CustomerMetrics
 import com.example.domain.StoreAnalyticsSnapshot
 import com.example.ui.CustomerFilter
 import com.example.ui.components.EmptyLedgerState
 import com.example.ui.components.GmailCircleAvatar
 import com.example.ui.components.GmailLabelChip
+import com.example.ui.components.TodayPromotionStrip
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatPercent
 import com.example.ui.components.formatShortDate
@@ -65,6 +67,8 @@ fun CustomersScreen(
     onToggleStar: (Long, Boolean) -> Unit,
     onOpenDashboard: () -> Unit,
     onOpenDrugDetail: (Long) -> Unit,
+    onQuickMarkTodayPromo: () -> Unit,
+    onEditPromotion: (StorePromotionEntity?) -> Unit,
     onLoadDemo: () -> Unit,
     onAddCustomerClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -131,6 +135,16 @@ fun CustomersScreen(
                 onOpenDashboard = onOpenDashboard,
                 onOpenTopCustomer = { snapshot.topRepurchaseCustomer?.let { onCustomerClick(it.customer.id) } },
                 onOpenTopDrug = { snapshot.topVolumeDrug?.let { onOpenDrugDetail(it.drug.id) } }
+            )
+        }
+
+        // 1-tap Today Store Activity quick mark strip
+        item(key = "home_today_promotion_strip") {
+            TodayPromotionStrip(
+                overview = snapshot.promotionOverview,
+                onQuickMarkToday = onQuickMarkTodayPromo,
+                onOpenPromotionEditor = onEditPromotion,
+                onOpenDashboard = onOpenDashboard
             )
         }
 

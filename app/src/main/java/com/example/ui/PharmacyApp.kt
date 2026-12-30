@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Inventory2
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CustomerEntity
+import com.example.data.local.StorePromotionEntity
 import com.example.domain.StoreAnalyticsSnapshot
 import com.example.ui.components.GmailSearchBar
 import com.example.ui.components.formatCurrency
@@ -89,6 +91,7 @@ import com.example.ui.screens.DrugsScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.sheets.CustomerFormSheet
 import com.example.ui.sheets.DrugFormSheet
+import com.example.ui.sheets.PromotionFormSheet
 import com.example.ui.sheets.PurchaseFormSheet
 import kotlinx.coroutines.launch
 
@@ -114,6 +117,8 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
     var showPurchaseSheet by remember { mutableStateOf(false) }
     var preselectedCustomerId by remember { mutableStateOf<Long?>(null) }
     var preselectedDrugId by remember { mutableStateOf<Long?>(null) }
+    var showPromotionSheet by remember { mutableStateOf(false) }
+    var editingPromotion by remember { mutableStateOf<StorePromotionEntity?>(null) }
     var showStoreSheet by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -204,6 +209,11 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
                         onSelectOrders = { filter ->
                             viewModel.selectOrderFilter(filter)
                             viewModel.selectTab(AppTab.ORDERS)
+                            scope.launch { drawerState.close() }
+                        },
+                        onAddPromotion = {
+                            editingPromotion = null
+                            showPromotionSheet = true
                             scope.launch { drawerState.close() }
                         },
                         onLoadDemo = {
@@ -344,6 +354,11 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
                                         onToggleStar = { id, starred -> viewModel.toggleCustomerStar(id, starred) },
                                         onOpenDashboard = { viewModel.selectTab(AppTab.DASHBOARD) },
                                         onOpenDrugDetail = { viewModel.openDrugDetail(it) },
+                                        onQuickMarkTodayPromo = { viewModel.quickMarkTodayPromotion() },
+                                        onEditPromotion = { promo ->
+                                            editingPromotion = promo
+                                            showPromotionSheet = true
+                                        },
                                         onLoadDemo = { viewModel.loadDemoDataset() },
                                         onAddCustomerClick = {
                                             editingCustomer = null
@@ -365,6 +380,16 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
                                             viewModel.selectDrugTypeFilter(DrugTypeFilter.SLOW_MOVING)
                                             viewModel.selectTab(AppTab.DRUGS)
                                         },
+                                        onQuickMarkTodayPromo = { viewModel.quickMarkTodayPromotion() },
+                                        onAddPromotion = {
+                                            editingPromotion = null
+                                            showPromotionSheet = true
+                                        },
+                                        onEditPromotion = { promo ->
+                                            editingPromotion = promo
+                                            showPromotionSheet = true
+                                        },
+                                        onDeletePromotion = { viewModel.deletePromotion(it) },
                                         onLoadDemo = { viewModel.loadDemoDataset() },
                                         onAddPurchase = {
                                             preselectedCustomerId = null
@@ -456,6 +481,11 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
                     preselectedDrugId = null
                     showPurchaseSheet = true
                 }
+                QuickActionItem("记录门店促销活动 / 标记今日活动", Icons.Rounded.Campaign) {
+                    showStoreSheet = false
+                    editingPromotion = null
+                    showPromotionSheet = true
+                }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 QuickActionItem("一键加载药店演示数据", Icons.Rounded.AutoAwesome) {
                     showStoreSheet = false
@@ -500,6 +530,17 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
             onSave = {
                 viewModel.addPurchaseRecord(it)
                 showPurchaseSheet = false
+            }
+        )
+    }
+
+    if (showPromotionSheet) {
+        PromotionFormSheet(
+            existing = editingPromotion,
+            onDismiss = { showPromotionSheet = false },
+            onSave = {
+                viewModel.savePromotion(it)
+                showPromotionSheet = false
             }
         )
     }
@@ -552,6 +593,7 @@ private fun GmailNavigationDrawerContent(
     onSelectDrugs: (DrugSortMode) -> Unit,
     onSelectSlowMoving: () -> Unit,
     onSelectOrders: (OrderFilter) -> Unit,
+    onAddPromotion: () -> Unit,
     onLoadDemo: () -> Unit,
     onRequestClear: () -> Unit
 ) {
@@ -625,6 +667,21 @@ private fun GmailNavigationDrawerContent(
                 icon = { Icon(Icons.Rounded.Analytics, contentDescription = null) },
                 selected = activeTab == AppTab.DASHBOARD,
                 onClick = onSelectDashboard,
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+            )
+            NavigationDrawerItem(
+                label = { Text("记录门店促销活动") },
+                badge = {
+                    val count = snapshot.promotionOverview.totalPromotions
+                    if (snapshot.promotionOverview.todayActivePromotions.isNotEmpty()) {
+                        Text("今日进行中")
+                    } else if (count > 0) {
+                        Text("${count}场")
+                    }
+                },
+                icon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
+                selected = false,
+                onClick = onAddPromotion,
                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
             )
             NavigationDrawerItem(

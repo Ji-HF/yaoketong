@@ -55,15 +55,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.StorePromotionEntity
 import com.example.domain.StoreAnalyticsSnapshot
 import com.example.ui.DrugSortMode
 import com.example.ui.components.EmptyLedgerState
 import com.example.ui.components.GmailCircleAvatar
 import com.example.ui.components.GmailLabelChip
 import com.example.ui.components.HorizontalStatBar
+import com.example.ui.components.PeriodComparisonCard
 import com.example.ui.components.RankMedalAvatar
 import com.example.ui.components.RepurchaseRingGauge
 import com.example.ui.components.SalesTrendCanvasChart
+import com.example.ui.components.StorePromotionCard
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatPercent
 import com.example.ui.theme.InsuranceBadgeBg
@@ -82,6 +85,10 @@ fun DashboardScreen(
     onOpenDrugDetail: (Long) -> Unit,
     onOpenAllRankings: (DrugSortMode) -> Unit,
     onOpenSlowMoving: () -> Unit,
+    onQuickMarkTodayPromo: () -> Unit,
+    onAddPromotion: () -> Unit,
+    onEditPromotion: (StorePromotionEntity) -> Unit,
+    onDeletePromotion: (StorePromotionEntity) -> Unit,
     onLoadDemo: () -> Unit,
     onAddPurchase: () -> Unit,
     modifier: Modifier = Modifier
@@ -175,6 +182,26 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 SalesTrendCanvasChart(points = activePoints)
             }
+        }
+
+        // 4A. Store Promotions Log & Sales Lift Effectiveness (门店活动记录与增效分析)
+        item(key = "store_promotions") {
+            StorePromotionCard(
+                overview = snapshot.promotionOverview,
+                onQuickMarkToday = onQuickMarkTodayPromo,
+                onCancelTodayPromotion = onDeletePromotion,
+                onAddPromotion = onAddPromotion,
+                onEditPromotion = onEditPromotion,
+                onDeletePromotion = onDeletePromotion
+            )
+        }
+
+        // 4B. Period Comparison: 同月比 / 环比 / 同年比 (可指定某年某月或指定某年)
+        item(key = "period_comparison") {
+            val rawRecords = remember(snapshot.enrichedPurchases) {
+                snapshot.enrichedPurchases.map { it.record }
+            }
+            PeriodComparisonCard(records = rawRecords)
         }
 
         // 5. Dual Leaderboards: 单品销量排行榜 & 单品销售金额排行榜

@@ -89,11 +89,30 @@ data class PurchaseRecordEntity(
     val notes: String = ""
 )
 
+@Entity(
+    tableName = "store_promotions",
+    indices = [
+        Index(value = ["startDateMillis"]),
+        Index(value = ["endDateMillis"])
+    ]
+)
+data class StorePromotionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val promoType: String = "会员日",
+    val startDateMillis: Long,
+    val endDateMillis: Long,
+    val discountRule: String = "",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 object PharmacyConstants {
     val insuranceTypes = listOf("职工医保", "居民医保", "慢病特病", "异地医保", "自费")
     val insuranceGrades = listOf("医保甲类", "医保乙类", "自费目录")
     val paymentMethods = listOf("医保刷卡", "医保统筹+自费", "医保个人账户", "现金/移动支付")
     val drugCategories = listOf("心脑血管", "降糖慢病", "呼吸感冒", "消化用药", "骨关节风湿", "抗感染/外用", "维生素保健")
+    val promoTypes = listOf("会员日", "满减/折扣", "买赠活动", "义诊/测血压", "节日大促", "滞销清仓")
     val diseaseCategories = listOf(
         "高血压",
         "糖尿病",

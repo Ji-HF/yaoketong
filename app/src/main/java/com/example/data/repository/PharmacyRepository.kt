@@ -5,6 +5,7 @@ import com.example.data.local.CustomerEntity
 import com.example.data.local.DrugEntity
 import com.example.data.local.PharmacyDatabase
 import com.example.data.local.PurchaseRecordEntity
+import com.example.data.local.StorePromotionEntity
 import kotlinx.coroutines.flow.Flow
 import java.util.Calendar
 
@@ -14,6 +15,7 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
     val customers: Flow<List<CustomerEntity>> = dao.observeCustomers()
     val drugs: Flow<List<DrugEntity>> = dao.observeDrugs()
     val purchaseRecords: Flow<List<PurchaseRecordEntity>> = dao.observePurchaseRecords()
+    val promotions: Flow<List<StorePromotionEntity>> = dao.observePromotions()
 
     suspend fun saveCustomer(customer: CustomerEntity): Long {
         return if (customer.id == 0L) {
@@ -65,11 +67,25 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
         dao.deletePurchaseRecord(record)
     }
 
+    suspend fun savePromotion(promotion: StorePromotionEntity): Long {
+        return if (promotion.id == 0L) {
+            dao.insertPromotion(promotion)
+        } else {
+            dao.updatePromotion(promotion)
+            promotion.id
+        }
+    }
+
+    suspend fun deletePromotion(promotion: StorePromotionEntity) {
+        dao.deletePromotion(promotion)
+    }
+
     suspend fun clearAllData() {
         database.withTransaction {
             dao.clearPurchaseRecords()
             dao.clearCustomers()
             dao.clearDrugs()
+            dao.clearPromotions()
         }
     }
 
@@ -82,6 +98,7 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
             dao.clearPurchaseRecords()
             dao.clearCustomers()
             dao.clearDrugs()
+            dao.clearPromotions()
 
             val now = System.currentTimeMillis()
             fun daysAgo(days: Int): Long {
@@ -745,6 +762,169 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                 rxNo = "RX-2026-099G", hospital = "省人民医院心内科",
                 doctor = "黄志远 主任医师", diagnosis = "脑供血不足辅助改善",
                 dosage = "口服，每日3次，每次1片", verified = true
+            )
+
+            // 补齐去年全年（12个月）基期演示数据，支持同月比（同比）、同年比与环比分析
+            val prevYearCal = Calendar.getInstance()
+            val prevYear = prevYearCal.get(Calendar.YEAR) - 1
+            suspend fun addOrderOnDate(
+                customerId: Long,
+                drugId: Long,
+                qty: Int,
+                price: Double,
+                year: Int,
+                month: Int,
+                day: Int,
+                paymentMethod: String,
+                insuranceRatio: Double,
+                isRx: Boolean,
+                disease: String,
+                rxNo: String = "",
+                hospital: String = "",
+                doctor: String = ""
+            ) {
+                val c = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, month - 1)
+                    set(Calendar.DAY_OF_MONTH, day)
+                    set(Calendar.HOUR_OF_DAY, 10)
+                    set(Calendar.MINUTE, 30)
+                }
+                val total = price * qty
+                val insPaid = ((total * insuranceRatio) * 100).toInt() / 100.0
+                val selfPaid = ((total - insPaid) * 100).toInt() / 100.0
+                dao.insertPurchaseRecord(
+                    PurchaseRecordEntity(
+                        customerId = customerId,
+                        drugId = drugId,
+                        quantity = qty,
+                        unitPrice = price,
+                        totalAmount = total,
+                        paymentMethod = paymentMethod,
+                        insurancePaidAmount = insPaid,
+                        selfPaidAmount = selfPaid,
+                        isPrescriptionOrder = isRx,
+                        diseaseCategory = disease,
+                        prescriptionNumber = rxNo,
+                        prescribingHospital = hospital,
+                        prescribingDoctor = doctor,
+                        diagnosis = disease,
+                        dosageInstruction = "遵医嘱按疗程服用",
+                        pharmacistVerified = true,
+                        purchasedAt = c.timeInMillis
+                    )
+                )
+            }
+
+            for (m in 1..12) {
+                addOrderOnDate(
+                    cZhang, dAmlodipine, qty = if (m % 3 == 0) 2 else 1, price = 42.0,
+                    year = prevYear, month = m, day = 10,
+                    paymentMethod = "医保统筹+自费", insuranceRatio = 0.85,
+                    isRx = true, disease = "高血压",
+                    rxNo = "RX-$prevYear-${m}01A", hospital = "杭州市第一人民医院", doctor = "陈明华 主任医师"
+                )
+                addOrderOnDate(
+                    cLi, dMetformin, qty = if (m % 2 == 0) 2 else 1, price = 34.5,
+                    year = prevYear, month = m, day = 14,
+                    paymentMethod = "医保刷卡", insuranceRatio = 0.90,
+                    isRx = true, disease = "糖尿病",
+                    rxNo = "RX-$prevYear-${m}02M", hospital = "浙大一院内分泌科", doctor = "刘芳 副主任医师"
+                )
+                if (m in listOf(1, 2, 3, 10, 11, 12)) {
+                    addOrderOnDate(
+                        cZhao, dLianhua, qty = if (m == 12) 4 else 2, price = 24.8,
+                        year = prevYear, month = m, day = 18,
+                        paymentMethod = "医保个人账户", insuranceRatio = 1.0,
+                        isRx = false, disease = "呼吸系统感染"
+                    )
+                }
+                if (m % 2 == 1) {
+                    addOrderOnDate(
+                        cZhou, dAtorvastatin, qty = 1, price = 68.0,
+                        year = prevYear, month = m, day = 20,
+                        paymentMethod = "医保统筹+自费", insuranceRatio = 0.70,
+                        isRx = true, disease = "高血脂/冠心病",
+                        rxNo = "RX-$prevYear-${m}03C", hospital = "省人民医院心内科", doctor = "黄志远 主任医师"
+                    )
+                }
+                if (m in listOf(4, 7, 11, 12)) {
+                    addOrderOnDate(
+                        cLi, dDapagliflozin, qty = 1, price = 128.0,
+                        year = prevYear, month = m, day = 22,
+                        paymentMethod = "医保统筹+自费", insuranceRatio = 0.75,
+                        isRx = true, disease = "糖尿病",
+                        rxNo = "RX-$prevYear-${m}04D", hospital = "浙大一院内分泌科", doctor = "刘芳 副主任医师"
+                    )
+                }
+            }
+
+            // 4. Seed sample store promotional events aligned with recent purchase spikes
+            fun dayStartMillis(daysBefore: Int): Long {
+                return Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, -daysBefore)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+            }
+
+            fun dayEndMillis(daysBefore: Int): Long {
+                return Calendar.getInstance().apply {
+                    timeInMillis = now
+                    add(Calendar.DAY_OF_YEAR, -daysBefore)
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }.timeInMillis
+            }
+
+            dao.insertPromotion(
+                StorePromotionEntity(
+                    title = "慢病会员感恩日（测血压+续方满减）",
+                    promoType = "会员日",
+                    startDateMillis = dayStartMillis(6),
+                    endDateMillis = dayEndMillis(5),
+                    discountRule = "慢病续方满180减25 · 免费测血压血糖",
+                    notes = "重点邀约高血压、糖尿病及呼吸科复购老客进店",
+                    createdAt = dayStartMillis(6)
+                )
+            )
+            dao.insertPromotion(
+                StorePromotionEntity(
+                    title = "冬季健康关怀周（买赠活动）",
+                    promoType = "买赠活动",
+                    startDateMillis = dayStartMillis(22),
+                    endDateMillis = dayEndMillis(18),
+                    discountRule = "慢病常备药满2盒赠医用口罩/钙片体验装",
+                    notes = "联合社区义诊宣传，提升中老年客单价",
+                    createdAt = dayStartMillis(22)
+                )
+            )
+            dao.insertPromotion(
+                StorePromotionEntity(
+                    title = "心脑血管义诊与满减日",
+                    promoType = "义诊/测血压",
+                    startDateMillis = dayStartMillis(62),
+                    endDateMillis = dayEndMillis(60),
+                    discountRule = "免费动脉硬化初筛 · 处方续配积分双倍",
+                    notes = "带动立普妥、络活喜及补钙产品连带销售",
+                    createdAt = dayStartMillis(62)
+                )
+            )
+            dao.insertPromotion(
+                StorePromotionEntity(
+                    title = "换季健康节大促",
+                    promoType = "节日大促",
+                    startDateMillis = dayStartMillis(95),
+                    endDateMillis = dayEndMillis(92),
+                    discountRule = "全场满200减30 · 会员专享9折",
+                    notes = "秋季慢病备药高峰期促销活动",
+                    createdAt = dayStartMillis(95)
+                )
             )
         }
     }

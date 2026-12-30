@@ -59,6 +59,21 @@ interface PharmacyDao {
     @Query("UPDATE purchase_records SET pharmacistVerified = :verified WHERE id = :recordId")
     suspend fun updatePharmacistVerified(recordId: Long, verified: Boolean)
 
+    @Query("SELECT * FROM store_promotions ORDER BY startDateMillis DESC, createdAt DESC")
+    fun observePromotions(): Flow<List<StorePromotionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPromotion(promotion: StorePromotionEntity): Long
+
+    @Update
+    suspend fun updatePromotion(promotion: StorePromotionEntity)
+
+    @Delete
+    suspend fun deletePromotion(promotion: StorePromotionEntity)
+
+    @Query("DELETE FROM store_promotions")
+    suspend fun clearPromotions()
+
     @Query("DELETE FROM purchase_records")
     suspend fun clearPurchaseRecords()
 
