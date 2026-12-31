@@ -80,6 +80,9 @@ data class DrugMetrics(
     val daysSinceLastSale: Int? = null,
     val isSlowMoving: Boolean = false,
     val slowMovingReason: String = "",
+    val daysUntilExpiry: Int? = null,
+    val isNearExpiry: Boolean = false,
+    val expiryAlertLevel: String = "",
     val buyerBreakdowns: List<DrugBuyerStat>
 )
 
@@ -121,6 +124,44 @@ data class PromotionOverview(
     val normalDailyAvgRevenue: Double = 0.0,
     val overallLiftPercent: Double? = null,
     val promotionStats: List<PromotionImpactStat> = emptyList()
+)
+
+data class ChronicChurnAlert(
+    val customer: CustomerEntity,
+    val lastDrugId: Long,
+    val lastDrugName: String,
+    val lastPurchasedAt: Long,
+    val daysSinceLastPurchase: Int,
+    val expectedCycleDays: Int,
+    val overdueDays: Int,
+    val riskLevel: String,
+    val totalSpend: Double,
+    val skuRepurchaseRate: Double
+)
+
+data class AovPoint(
+    val key: String,
+    val label: String,
+    val subLabel: String,
+    val aov: Double,
+    val revenue: Double,
+    val orderCount: Int,
+    val distinctCustomers: Int
+)
+
+data class AovAnalytics(
+    val thisWeek: AovPoint = AovPoint("", "本周", "", 0.0, 0.0, 0, 0),
+    val lastWeekAov: Double = 0.0,
+    val thisWeekDeltaPercent: Double? = null,
+    val thisMonth: AovPoint = AovPoint("", "本月", "", 0.0, 0.0, 0, 0),
+    val lastMonthAov: Double = 0.0,
+    val thisMonthDeltaPercent: Double? = null,
+    val thisYear: AovPoint = AovPoint("", "本年", "", 0.0, 0.0, 0, 0),
+    val lastYearAov: Double = 0.0,
+    val thisYearDeltaPercent: Double? = null,
+    val weeklyHistory: List<AovPoint> = emptyList(),
+    val monthlyHistory: List<AovPoint> = emptyList(),
+    val yearlyHistory: List<AovPoint> = emptyList()
 )
 
 data class AgeGroupStat(
@@ -217,6 +258,10 @@ data class StoreAnalyticsSnapshot(
     val drugMetricsByRepurchase: List<DrugMetrics> = emptyList(),
     val drugMetricsByStock: List<DrugMetrics> = emptyList(),
     val slowMovingDrugs: List<DrugMetrics> = emptyList(),
+    val nearExpiryDrugs: List<DrugMetrics> = emptyList(),
+    val nearExpiryStockValue: Double = 0.0,
+    val chronicChurnAlerts: List<ChronicChurnAlert> = emptyList(),
+    val aovAnalytics: AovAnalytics = AovAnalytics(),
     val totalStockUnits: Int = 0,
     val totalStockValue: Double = 0.0,
     val ageGroupStats: List<AgeGroupStat> = emptyList(),
@@ -356,6 +401,20 @@ object PharmacyAnalytics {
             }
             val isSlowMoving = slowReason.isNotEmpty()
 
+            val todayStartMs = normalizeDayStart(nowMs)
+            val daysUntilExpiry = drug.expiryDateMillis?.let { expMs ->
+                ((normalizeDayStart(expMs) - todayStartMs) / (1000L * 60L * 60L * 24L)).toInt()
+            }
+            val expiryAlertLevel = when {
+                stockQty <= 0 || daysUntilExpiry == null -> ""
+                daysUntilExpiry < 0 -> "已过期"
+                daysUntilExpiry <= 30 -> "30天内急预警"
+                daysUntilExpiry <= 90 -> "90天内近效期"
+                daysUntilExpiry <= 180 -> "180天内关注"
+                else -> ""
+            }
+            val isNearExpiry = expiryAlertLevel.isNotEmpty()
+
             DrugMetrics(
                 drug = drug,
                 totalQuantitySold = drugOrders.sumOf { it.quantity },
@@ -372,6 +431,9 @@ object PharmacyAnalytics {
                 daysSinceLastSale = daysSinceLastSale,
                 isSlowMoving = isSlowMoving,
                 slowMovingReason = slowReason,
+                daysUntilExpiry = daysUntilExpiry,
+                isNearExpiry = isNearExpiry,
+                expiryAlertLevel = expiryAlertLevel,
                 buyerBreakdowns = buyerBreakdowns
             )
         }
@@ -400,6 +462,24 @@ object PharmacyAnalytics {
                     .thenByDescending { it.daysSinceLastSale ?: Int.MAX_VALUE }
                     .thenByDescending { it.stockValue }
             )
+        val nearExpiryDrugs = drugMetrics
+            .filter { it.isNearExpiry }
+            .sortedWith(
+                compareBy<DrugMetrics> { it.daysUntilExpiry ?: Int.MAX_VALUE }
+                    .thenByDescending { it.stockValue }
+            )
+        val nearExpiryStockValue = nearExpiryDrugs.sumOf { it.stockValue }
+
+        // 2B. Chronic Disease Customer Churn Warning (慢病流失预警)
+        val chronicChurnAlerts = computeChronicChurnAlerts(
+            customerMetrics = customerMetrics,
+            recordsByCustomer = recordsByCustomer,
+            drugMap = drugMap,
+            nowMs = nowMs
+        )
+
+        // 2C. Full-Horizon AOV Analytics (本周/本月/本年 + 历周/历月/历年客单价)
+        val aovAnalytics = computeAovAnalytics(records = records, nowMs = nowMs)
 
         // 3. Top Repurchase Customer in the entire store (tie-break by repeat orders & total spend)
         val topRepurchaseCustomer = customerMetrics
@@ -536,6 +616,10 @@ object PharmacyAnalytics {
             drugMetricsByRepurchase = drugMetricsByRepurchase,
             drugMetricsByStock = drugMetricsByStock,
             slowMovingDrugs = slowMovingDrugs,
+            nearExpiryDrugs = nearExpiryDrugs,
+            nearExpiryStockValue = nearExpiryStockValue,
+            chronicChurnAlerts = chronicChurnAlerts,
+            aovAnalytics = aovAnalytics,
             totalStockUnits = drugMetrics.sumOf { it.stockQuantity },
             totalStockValue = drugMetrics.sumOf { it.stockValue },
             ageGroupStats = ageGroupStats,
@@ -727,6 +811,185 @@ object PharmacyAnalytics {
             set(Calendar.SECOND, 59)
             set(Calendar.MILLISECOND, 999)
         }.timeInMillis
+    }
+
+    private fun computeChronicChurnAlerts(
+        customerMetrics: List<CustomerMetrics>,
+        recordsByCustomer: Map<Long, List<PurchaseRecordEntity>>,
+        drugMap: Map<Long, DrugEntity>,
+        nowMs: Long
+    ): List<ChronicChurnAlert> {
+        val chronicDiseases = setOf("高血压", "糖尿病", "高血脂/冠心病", "骨关节/风湿", "消化系统疾病", "其他慢病")
+        val dayMs = 1000L * 60L * 60L * 24L
+
+        return customerMetrics.mapNotNull { cm ->
+            val cust = cm.customer
+            val custOrders = recordsByCustomer[cust.id].orEmpty().sortedByDescending { it.purchasedAt }
+            if (custOrders.isEmpty()) return@mapNotNull null
+
+            val chronicOrders = custOrders.filter { rec ->
+                val drug = drugMap[rec.drugId]
+                val disease = rec.diseaseCategory.ifBlank { drug?.diseaseCategory.orEmpty() }
+                (rec.isPrescriptionOrder || drug?.isPrescription == true) && disease in chronicDiseases
+            }
+            val isChronicCustomer = cust.chronicCertActive || cust.chronicTags.isNotBlank() || chronicOrders.isNotEmpty()
+            if (!isChronicCustomer) return@mapNotNull null
+
+            val referenceOrder = chronicOrders.firstOrNull() ?: custOrders.first()
+            val refDrug = drugMap[referenceOrder.drugId]
+            val dosageDays = (refDrug?.standardDosageDays ?: 28).coerceIn(7, 90)
+            // Expected coverage days capped realistically at 60 days so multi-box buyers are still tracked cleanly
+            val expectedCycle = (dosageDays * referenceOrder.quantity.coerceAtLeast(1)).coerceIn(14, 60)
+            val daysSince = ((nowMs - referenceOrder.purchasedAt) / dayMs).toInt().coerceAtLeast(0)
+            val overdue = daysSince - expectedCycle
+
+            val riskLevel = when {
+                overdue >= 15 -> "高危流失"
+                overdue >= 1 -> "中度预警"
+                overdue >= -7 && daysSince >= 18 -> "即将断药"
+                else -> ""
+            }
+            if (riskLevel.isEmpty()) return@mapNotNull null
+
+            ChronicChurnAlert(
+                customer = cust,
+                lastDrugId = referenceOrder.drugId,
+                lastDrugName = refDrug?.name ?: "慢病常用药",
+                lastPurchasedAt = referenceOrder.purchasedAt,
+                daysSinceLastPurchase = daysSince,
+                expectedCycleDays = expectedCycle,
+                overdueDays = overdue,
+                riskLevel = riskLevel,
+                totalSpend = cm.totalSpend,
+                skuRepurchaseRate = cm.skuRepurchaseRate
+            )
+        }.sortedWith(
+            compareByDescending<ChronicChurnAlert> { it.overdueDays }
+                .thenByDescending { it.totalSpend }
+        )
+    }
+
+    private fun computeAovAnalytics(
+        records: List<PurchaseRecordEntity>,
+        nowMs: Long
+    ): AovAnalytics {
+        fun buildAovPoint(key: String, label: String, subLabel: String, list: List<PurchaseRecordEntity>): AovPoint {
+            val rev = list.sumOf { it.totalAmount }
+            val count = list.size
+            val aov = if (count > 0) rev / count.toDouble() else 0.0
+            val buyers = list.map { it.customerId }.distinct().size
+            return AovPoint(
+                key = key,
+                label = label,
+                subLabel = subLabel,
+                aov = aov,
+                revenue = rev,
+                orderCount = count,
+                distinctCustomers = buyers
+            )
+        }
+
+        // Helper: Monday 00:00:00 of the week containing timestamp
+        fun weekStartMillis(ts: Long): Long {
+            return Calendar.getInstance(Locale.CHINA).apply {
+                firstDayOfWeek = Calendar.MONDAY
+                timeInMillis = ts
+                set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        val shortDayFmt = SimpleDateFormat("M/d", Locale.CHINA)
+        val weekKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+        val currentWeekStart = weekStartMillis(nowMs)
+        val recordsByWeekStart = records.groupBy { weekStartMillis(it.purchasedAt) }
+
+        // 历周客单价：连续近12周（从早到晚）
+        val weeklyHistory = (11 downTo 0).map { weeksAgo ->
+            val startCal = Calendar.getInstance(Locale.CHINA).apply {
+                firstDayOfWeek = Calendar.MONDAY
+                timeInMillis = currentWeekStart
+                add(Calendar.WEEK_OF_YEAR, -weeksAgo)
+            }
+            val startMs = startCal.timeInMillis
+            val endCal = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 6) }
+            val label = when (weeksAgo) {
+                0 -> "本周"
+                1 -> "上周"
+                else -> "${shortDayFmt.format(startCal.time)}周"
+            }
+            val subLabel = "${shortDayFmt.format(startCal.time)}-${shortDayFmt.format(endCal.time)}"
+            val matched = recordsByWeekStart[startMs].orEmpty()
+            buildAovPoint(weekKeyFmt.format(startCal.time), label, subLabel, matched)
+        }
+
+        val thisWeekPoint = weeklyHistory.last()
+        val lastWeekPoint = weeklyHistory.getOrNull(weeklyHistory.lastIndex - 1)
+        val lastWeekAov = lastWeekPoint?.aov ?: 0.0
+        val thisWeekDelta = calcGrowthRate(thisWeekPoint.aov, lastWeekAov)
+
+        // 历月客单价：连续近12个月（从早到晚）
+        val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.CHINA)
+        val monthLabelFmt = SimpleDateFormat("M月", Locale.CHINA)
+        val recordsByMonth = records.groupBy { monthKeyFmt.format(Date(it.purchasedAt)) }
+        val baseMonthCal = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val monthlyHistory = (11 downTo 0).map { monthsAgo ->
+            val c = (baseMonthCal.clone() as Calendar).apply { add(Calendar.MONTH, -monthsAgo) }
+            val key = monthKeyFmt.format(c.time)
+            val label = if (monthsAgo == 0) "本月" else monthLabelFmt.format(c.time)
+            val matched = recordsByMonth[key].orEmpty()
+            buildAovPoint(key, label, key, matched)
+        }
+        val thisMonthPoint = monthlyHistory.last()
+        val lastMonthPoint = monthlyHistory.getOrNull(monthlyHistory.lastIndex - 1)
+        val lastMonthAov = lastMonthPoint?.aov ?: 0.0
+        val thisMonthDelta = calcGrowthRate(thisMonthPoint.aov, lastMonthAov)
+
+        // 历年客单价：覆盖全部有记录年份及近两年（从早到晚）
+        val currentYear = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.YEAR)
+        val recordsByYear = records.groupBy { rec ->
+            Calendar.getInstance().apply { timeInMillis = rec.purchasedAt }.get(Calendar.YEAR)
+        }
+        val allYears = (recordsByYear.keys + setOf(currentYear, currentYear - 1)).sorted()
+        val yearlyHistory = allYears.map { yr ->
+            val matched = recordsByYear[yr].orEmpty()
+            buildAovPoint(
+                key = yr.toString(),
+                label = if (yr == currentYear) "本年(${yr})" else "${yr}年",
+                subLabel = "${yr}年全年",
+                list = matched
+            )
+        }
+        val thisYearPoint = yearlyHistory.lastOrNull { it.key == currentYear.toString() }
+            ?: buildAovPoint(currentYear.toString(), "本年($currentYear)", "${currentYear}年全年", emptyList())
+        val lastYearPoint = yearlyHistory.firstOrNull { it.key == (currentYear - 1).toString() }
+        val lastYearAov = lastYearPoint?.aov ?: 0.0
+        val thisYearDelta = calcGrowthRate(thisYearPoint.aov, lastYearAov)
+
+        return AovAnalytics(
+            thisWeek = thisWeekPoint,
+            lastWeekAov = lastWeekAov,
+            thisWeekDeltaPercent = thisWeekDelta,
+            thisMonth = thisMonthPoint,
+            lastMonthAov = lastMonthAov,
+            thisMonthDeltaPercent = thisMonthDelta,
+            thisYear = thisYearPoint,
+            lastYearAov = lastYearAov,
+            thisYearDeltaPercent = thisYearDelta,
+            weeklyHistory = weeklyHistory,
+            monthlyHistory = monthlyHistory,
+            yearlyHistory = yearlyHistory
+        )
     }
 
     fun availableYears(records: List<PurchaseRecordEntity>): List<Int> {

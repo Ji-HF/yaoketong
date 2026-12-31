@@ -274,9 +274,12 @@ fun DrugFormSheet(
     var unitPriceText by remember { mutableStateOf("45.0") }
     var stockText by remember { mutableStateOf("60") }
     var dosageDaysText by remember { mutableStateOf("28") }
+    var batchNumber by remember { mutableStateOf("") }
+    var expiryDateText by remember { mutableStateOf("") }
     var isRx by remember { mutableStateOf(true) }
     var diseaseCategory by remember { mutableStateOf(PharmacyConstants.diseaseCategories.first()) }
     var insuranceGrade by remember { mutableStateOf(PharmacyConstants.insuranceGrades.first()) }
+    val expDateFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply { isLenient = false } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -383,6 +386,26 @@ fun DrugFormSheet(
                 )
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = batchNumber,
+                    onValueChange = { batchNumber = it.take(20) },
+                    label = { Text("批号（选填）") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.9f)
+                )
+                OutlinedTextField(
+                    value = expiryDateText,
+                    onValueChange = { expiryDateText = it.take(10) },
+                    label = { Text("有效期至 YYYY-MM-DD") },
+                    placeholder = { Text("2027-06-30") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .testTag("drug_expiry_input")
+                )
+            }
+
             OutlinedTextField(
                 value = manufacturer,
                 onValueChange = { manufacturer = it },
@@ -406,6 +429,15 @@ fun DrugFormSheet(
                 TextButton(onClick = onDismiss) { Text("取消") }
                 Spacer(modifier = Modifier.width(8.dp))
                 val parsedPrice = unitPriceText.toDoubleOrNull() ?: 0.0
+                val parsedExpiryMillis = remember(expiryDateText) {
+                    val trimmed = expiryDateText.trim()
+                    if (trimmed.length != 10) null
+                    else try {
+                        expDateFmt.parse(trimmed)?.time?.let { PharmacyAnalytics.normalizeDayStart(it) }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
                 Button(
                     enabled = name.trim().isNotEmpty() && spec.trim().isNotEmpty() && parsedPrice > 0.0,
                     onClick = {
@@ -422,7 +454,9 @@ fun DrugFormSheet(
                                 medicalInsuranceCovered = insuranceGrade != "自费目录",
                                 insuranceGrade = insuranceGrade,
                                 standardDosageDays = dosageDaysText.toIntOrNull()?.coerceIn(1, 365) ?: 28,
-                                stockQuantity = stockText.toIntOrNull()?.coerceIn(0, 9999) ?: 50
+                                stockQuantity = stockText.toIntOrNull()?.coerceIn(0, 9999) ?: 50,
+                                batchNumber = batchNumber.trim(),
+                                expiryDateMillis = parsedExpiryMillis
                             )
                         )
                     },

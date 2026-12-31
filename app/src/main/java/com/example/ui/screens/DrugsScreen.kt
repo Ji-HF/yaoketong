@@ -71,6 +71,7 @@ fun DrugsScreen(
         val d = dm.drug
         val matchesType = when (typeFilter) {
             DrugTypeFilter.ALL -> true
+            DrugTypeFilter.NEAR_EXPIRY -> dm.isNearExpiry
             DrugTypeFilter.SLOW_MOVING -> dm.isSlowMoving
             DrugTypeFilter.RX -> d.isPrescription
             DrugTypeFilter.OTC -> !d.isPrescription
@@ -120,10 +121,12 @@ fun DrugsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(DrugTypeFilter.entries) { filter ->
-                    val suffix = if (filter == DrugTypeFilter.SLOW_MOVING && snapshot.slowMovingDrugs.isNotEmpty()) {
-                        " (${snapshot.slowMovingDrugs.size})"
-                    } else {
-                        ""
+                    val suffix = when {
+                        filter == DrugTypeFilter.NEAR_EXPIRY && snapshot.nearExpiryDrugs.isNotEmpty() ->
+                            " (${snapshot.nearExpiryDrugs.size})"
+                        filter == DrugTypeFilter.SLOW_MOVING && snapshot.slowMovingDrugs.isNotEmpty() ->
+                            " (${snapshot.slowMovingDrugs.size})"
+                        else -> ""
                     }
                     FilterChip(
                         selected = typeFilter == filter,
@@ -271,6 +274,19 @@ private fun GmailDrugRankRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (metrics.isNearExpiry) {
+                    val days = metrics.daysUntilExpiry ?: 0
+                    val expText = when {
+                        days < 0 -> "已过期${-days}天"
+                        days == 0 -> "今日到期"
+                        else -> "近效期 · 剩${days}天"
+                    }
+                    GmailLabelChip(
+                        text = expText,
+                        containerColor = RxBadgeBg,
+                        contentColor = RxBadgeText
+                    )
+                }
                 if (metrics.isSlowMoving) {
                     GmailLabelChip(
                         text = "滞销预警 · ${metrics.slowMovingReason}",

@@ -30,6 +30,7 @@ enum class AppTab(val label: String) {
 
 enum class CustomerFilter(val label: String) {
     ALL("全部客户"),
+    CHRONIC_CHURN("慢病流失预警"),
     HIGH_REPURCHASE("高复购 VIP"),
     INSURED("有社保/医保"),
     CHRONIC("慢病特病"),
@@ -45,6 +46,7 @@ enum class DrugSortMode(val label: String) {
 
 enum class DrugTypeFilter(val label: String) {
     ALL("全部"),
+    NEAR_EXPIRY("近效期预警"),
     SLOW_MOVING("滞销预警"),
     RX("处方药 Rx"),
     OTC("非处方 OTC"),
@@ -251,7 +253,7 @@ class PharmacyViewModel(
     fun loadDemoDataset() {
         viewModelScope.launch {
             repository.loadDemoDataset()
-            _messages.tryEmit("已导入药店演示数据（8位客户、13款药品、跨年24个月订单与4场门店促销活动）")
+            _messages.tryEmit("已导入药店演示数据（9位客户、13款药品含效期批号、24个月订单与促销活动）")
         }
     }
 

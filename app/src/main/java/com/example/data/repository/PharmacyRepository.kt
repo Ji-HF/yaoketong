@@ -108,6 +108,17 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                 return cal.timeInMillis
             }
 
+            fun daysFromNow(days: Int): Long {
+                val cal = Calendar.getInstance()
+                cal.timeInMillis = now
+                cal.add(Calendar.DAY_OF_YEAR, days)
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                return cal.timeInMillis
+            }
+
             // 1. Customers across varied age groups and medical insurance types
             val cZhang = dao.insertCustomer(
                 CustomerEntity(
@@ -245,8 +256,26 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     createdAt = daysAgo(45)
                 )
             )
+            // 慢病高危流失代表客户（历史按月复购，近52天未续方）
+            val cLiu = dao.insertCustomer(
+                CustomerEntity(
+                    name = "刘国华",
+                    phone = "138-****-6604",
+                    gender = "男",
+                    age = 67,
+                    chronicTags = "2型糖尿病,高血压",
+                    allergyNote = "无",
+                    insuranceType = "慢病特病",
+                    insuranceCardLast4 = "4902",
+                    insuranceCity = "杭州市",
+                    insuranceBalance = 2640.00,
+                    chronicCertActive = true,
+                    isStarred = true,
+                    createdAt = daysAgo(155)
+                )
+            )
 
-            // 2. Drugs (Rx & OTC with disease categories, insurance grades & inventory levels)
+            // 2. Drugs (Rx & OTC with disease categories, insurance grades, inventory levels & expiry dates)
             val dAmlodipine = dao.insertDrug(
                 DrugEntity(
                     name = "苯磺酸氨氯地平片(络活喜)",
@@ -261,6 +290,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保甲类",
                     standardDosageDays = 28,
                     stockQuantity = 148,
+                    batchNumber = "LH202508A",
+                    expiryDateMillis = daysFromNow(360),
                     createdAt = daysAgo(180)
                 )
             )
@@ -278,6 +309,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保乙类",
                     standardDosageDays = 28,
                     stockQuantity = 96,
+                    batchNumber = "LP202505B",
+                    expiryDateMillis = daysFromNow(280),
                     createdAt = daysAgo(180)
                 )
             )
@@ -295,6 +328,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保甲类",
                     standardDosageDays = 30,
                     stockQuantity = 132,
+                    batchNumber = "GH202509C",
+                    expiryDateMillis = daysFromNow(410),
                     createdAt = daysAgo(180)
                 )
             )
@@ -312,6 +347,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保乙类",
                     standardDosageDays = 30,
                     stockQuantity = 44,
+                    batchNumber = "AD202411D",
+                    expiryDateMillis = daysFromNow(76), // 90天内近效期
                     createdAt = daysAgo(180)
                 )
             )
@@ -329,6 +366,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保乙类",
                     standardDosageDays = 14,
                     stockQuantity = 58,
+                    batchNumber = "AM202502E",
+                    expiryDateMillis = daysFromNow(240),
                     createdAt = daysAgo(175)
                 )
             )
@@ -346,6 +385,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保甲类",
                     standardDosageDays = 7,
                     stockQuantity = 210,
+                    batchNumber = "QW202506F",
+                    expiryDateMillis = daysFromNow(320),
                     createdAt = daysAgo(175)
                 )
             )
@@ -363,6 +404,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保甲类",
                     standardDosageDays = 6,
                     stockQuantity = 64,
+                    batchNumber = "AX202407G",
+                    expiryDateMillis = daysFromNow(21), // 30天内急预警
                     createdAt = daysAgo(175)
                 )
             )
@@ -380,6 +423,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保乙类",
                     standardDosageDays = 24,
                     stockQuantity = 38,
+                    batchNumber = "AG202503H",
+                    expiryDateMillis = daysFromNow(295),
                     createdAt = daysAgo(170)
                 )
             )
@@ -397,6 +442,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保乙类",
                     standardDosageDays = 12,
                     stockQuantity = 115,
+                    batchNumber = "KR202510J",
+                    expiryDateMillis = daysFromNow(440),
                     createdAt = daysAgo(160)
                 )
             )
@@ -414,6 +461,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "自费目录",
                     standardDosageDays = 60,
                     stockQuantity = 84,
+                    batchNumber = "GE202501K",
+                    expiryDateMillis = daysFromNow(145), // 180天内关注
                     createdAt = daysAgo(160)
                 )
             )
@@ -432,6 +481,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保乙类",
                     standardDosageDays = 20,
                     stockQuantity = 162,
+                    batchNumber = "JN202408M",
+                    expiryDateMillis = daysFromNow(48), // 90天内近效期 + 滞销双风险
                     createdAt = daysAgo(210)
                 )
             )
@@ -449,6 +500,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "医保甲类",
                     standardDosageDays = 20,
                     stockQuantity = 138,
+                    batchNumber = "DS202504N",
+                    expiryDateMillis = daysFromNow(220),
                     createdAt = daysAgo(195)
                 )
             )
@@ -466,6 +519,8 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                     insuranceGrade = "自费目录",
                     standardDosageDays = 60,
                     stockQuantity = 104,
+                    batchNumber = "SC202406P",
+                    expiryDateMillis = daysFromNow(15), // 30天内急预警
                     createdAt = daysAgo(180)
                 )
             )
@@ -683,9 +738,48 @@ class PharmacyRepository(private val database: PharmacyDatabase) {
                 isRx = false, disease = "骨关节/风湿"
             )
             addOrder(
-                cSun, dLianhua, qty = 2, price = 24.8, daysBefore = 3,
+                cSun, dLianhua, qty = 2, price = 24.8, daysBefore = 1,
                 paymentMethod = "现金/移动支付", insuranceRatio = 0.0,
                 isRx = false, disease = "呼吸系统感染"
+            )
+
+            // 本周实时订单（确保本周客单价、今日/本周销售数据即时可查）
+            addOrder(
+                cZhang, dAmlodipine, qty = 2, price = 42.0, daysBefore = 0,
+                paymentMethod = "医保统筹+自费", insuranceRatio = 0.85,
+                isRx = true, disease = "高血压",
+                rxNo = "RX-2026-098A", hospital = "杭州市第一人民医院",
+                doctor = "陈明华 主任医师", diagnosis = "原发性高血压(2级)",
+                dosage = "口服，每日1次，每次5mg", verified = true
+            )
+            addOrder(
+                cLi, dDapagliflozin, qty = 1, price = 128.0, daysBefore = 1,
+                paymentMethod = "医保统筹+自费", insuranceRatio = 0.75,
+                isRx = true, disease = "糖尿病",
+                rxNo = "RX-2026-099D", hospital = "浙大一院内分泌科",
+                doctor = "刘芳 副主任医师", diagnosis = "2型糖尿病续方",
+                dosage = "晨起口服，每日1次，每次10mg", verified = true
+            )
+
+            // 刘国华（67岁 慢病特病，此前连续按月购药，已超期52天未复购 -> 高危慢病流失预警）
+            for ((idx, d) in listOf(140, 110, 80, 52).withIndex()) {
+                addOrder(
+                    cLiu, dMetformin, qty = 1, price = 34.5, daysBefore = d,
+                    paymentMethod = "医保刷卡", insuranceRatio = 0.90,
+                    isRx = true, disease = "糖尿病",
+                    rxNo = "RX-2026-07${idx + 1}L", hospital = "杭州市第一人民医院",
+                    doctor = "刘芳 副主任医师", diagnosis = "2型糖尿病",
+                    dosage = "餐后口服，每日2次，每次1片", verified = true
+                )
+            }
+            // 王明轩补充历史慢病记录，使其当前处于中度流失预警（最后购艾司奥美拉唑29天前，预计28天服完 -> 超期1天以上）
+            addOrder(
+                cWang, dOmeprazole, qty = 1, price = 56.0, daysBefore = 35,
+                paymentMethod = "医保刷卡", insuranceRatio = 0.75,
+                isRx = true, disease = "消化系统疾病",
+                rxNo = "RX-2026-079W", hospital = "邵逸夫医院消化内科",
+                doctor = "陆颖 主治医师", diagnosis = "慢性胃炎",
+                dosage = "早餐前半小时吞服，每日1次", verified = true
             )
 
             // 补齐前半年（第7-12个月）历史采购记录，使近12个月销售趋势曲线完整连贯

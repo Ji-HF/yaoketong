@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Star
@@ -203,6 +205,12 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
                         onSelectSlowMoving = {
                             viewModel.selectDrugSortMode(DrugSortMode.STOCK)
                             viewModel.selectDrugTypeFilter(DrugTypeFilter.SLOW_MOVING)
+                            viewModel.selectTab(AppTab.DRUGS)
+                            scope.launch { drawerState.close() }
+                        },
+                        onSelectNearExpiry = {
+                            viewModel.selectDrugSortMode(DrugSortMode.STOCK)
+                            viewModel.selectDrugTypeFilter(DrugTypeFilter.NEAR_EXPIRY)
                             viewModel.selectTab(AppTab.DRUGS)
                             scope.launch { drawerState.close() }
                         },
@@ -379,6 +387,15 @@ fun PharmacyApp(viewModel: PharmacyViewModel) {
                                             viewModel.selectDrugSortMode(DrugSortMode.STOCK)
                                             viewModel.selectDrugTypeFilter(DrugTypeFilter.SLOW_MOVING)
                                             viewModel.selectTab(AppTab.DRUGS)
+                                        },
+                                        onOpenNearExpiry = {
+                                            viewModel.selectDrugSortMode(DrugSortMode.STOCK)
+                                            viewModel.selectDrugTypeFilter(DrugTypeFilter.NEAR_EXPIRY)
+                                            viewModel.selectTab(AppTab.DRUGS)
+                                        },
+                                        onOpenChronicChurn = {
+                                            viewModel.selectCustomerFilter(CustomerFilter.CHRONIC_CHURN)
+                                            viewModel.selectTab(AppTab.CUSTOMERS)
                                         },
                                         onQuickMarkTodayPromo = { viewModel.quickMarkTodayPromotion() },
                                         onAddPromotion = {
@@ -592,6 +609,7 @@ private fun GmailNavigationDrawerContent(
     onSelectDashboard: () -> Unit,
     onSelectDrugs: (DrugSortMode) -> Unit,
     onSelectSlowMoving: () -> Unit,
+    onSelectNearExpiry: () -> Unit,
     onSelectOrders: (OrderFilter) -> Unit,
     onAddPromotion: () -> Unit,
     onLoadDemo: () -> Unit,
@@ -711,6 +729,22 @@ private fun GmailNavigationDrawerContent(
                 icon = { Icon(Icons.Rounded.Inventory2, contentDescription = null) },
                 selected = activeTab == AppTab.DRUGS && drugSortMode == DrugSortMode.STOCK,
                 onClick = { onSelectDrugs(DrugSortMode.STOCK) },
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+            )
+            NavigationDrawerItem(
+                label = { Text("慢病流失预警") },
+                badge = { Text("${snapshot.chronicChurnAlerts.size}") },
+                icon = { Icon(Icons.Rounded.PersonOff, contentDescription = null) },
+                selected = activeTab == AppTab.CUSTOMERS && customerFilter == CustomerFilter.CHRONIC_CHURN,
+                onClick = { onSelectCustomers(CustomerFilter.CHRONIC_CHURN) },
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+            )
+            NavigationDrawerItem(
+                label = { Text("近效期预警") },
+                badge = { Text("${snapshot.nearExpiryDrugs.size}") },
+                icon = { Icon(Icons.Rounded.EventBusy, contentDescription = null) },
+                selected = false,
+                onClick = onSelectNearExpiry,
                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
             )
             NavigationDrawerItem(

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.StorePromotionEntity
+import com.example.domain.ChronicChurnAlert
 import com.example.domain.CustomerMetrics
 import com.example.domain.StoreAnalyticsSnapshot
 import com.example.ui.CustomerFilter
@@ -73,11 +74,13 @@ fun CustomersScreen(
     onAddCustomerClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val churnAlertMap = snapshot.chronicChurnAlerts.associateBy { it.customer.id }
     val query = searchQuery.trim().lowercase()
     val filtered = snapshot.customerMetrics.filter { cm ->
         val c = cm.customer
         val matchesFilter = when (activeFilter) {
             CustomerFilter.ALL -> true
+            CustomerFilter.CHRONIC_CHURN -> c.id in churnAlertMap
             CustomerFilter.HIGH_REPURCHASE -> cm.skuRepurchaseRate >= 50.0 || cm.totalOrders >= 3
             CustomerFilter.INSURED -> c.insuranceType != "自费" && c.insuranceType.isNotBlank()
             CustomerFilter.CHRONIC -> c.chronicCertActive || c.chronicTags.isNotBlank()
@@ -105,10 +108,15 @@ fun CustomersScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(CustomerFilter.entries) { filter ->
+                    val suffix = if (filter == CustomerFilter.CHRONIC_CHURN && snapshot.chronicChurnAlerts.isNotEmpty()) {
+                        " (${snapshot.chronicChurnAlerts.size})"
+                    } else {
+                        ""
+                    }
                     FilterChip(
                         selected = activeFilter == filter,
                         onClick = { onFilterSelected(filter) },
-                        label = { Text(filter.label) },
+                        label = { Text("${filter.label}$suffix") },
                         modifier = Modifier.testTag("customer_filter_${filter.name.lowercase()}")
                     )
                 }
@@ -199,6 +207,7 @@ fun CustomersScreen(
                 GmailCustomerRow(
                     metrics = cm,
                     isTopRepurchase = snapshot.topRepurchaseCustomer?.customer?.id == cm.customer.id && cm.totalOrders >= 2,
+                    churnAlert = churnAlertMap[cm.customer.id],
                     onClick = { onCustomerClick(cm.customer.id) },
                     onToggleStar = { onToggleStar(cm.customer.id, cm.customer.isStarred) }
                 )
@@ -342,6 +351,7 @@ private fun InboxInsightBanner(
 private fun GmailCustomerRow(
     metrics: CustomerMetrics,
     isTopRepurchase: Boolean,
+    churnAlert: ChronicChurnAlert?,
     onClick: () -> Unit,
     onToggleStar: () -> Unit
 ) {
@@ -414,6 +424,18 @@ private fun GmailCustomerRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (churnAlert != null) {
+                    val churnLabel = if (churnAlert.overdueDays > 0) {
+                        "${churnAlert.riskLevel} · 超期${churnAlert.overdueDays}天"
+                    } else {
+                        churnAlert.riskLevel
+                    }
+                    GmailLabelChip(
+                        text = churnLabel,
+                        containerColor = RxBadgeBg,
+                        contentColor = RxBadgeText
+                    )
+                }
                 GmailLabelChip(
                     text = "复购率 ${formatPercent(metrics.skuRepurchaseRate)}",
                     containerColor = OtcBadgeBg,

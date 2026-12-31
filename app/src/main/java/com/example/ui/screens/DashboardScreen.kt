@@ -58,10 +58,13 @@ import com.example.R
 import com.example.data.local.StorePromotionEntity
 import com.example.domain.StoreAnalyticsSnapshot
 import com.example.ui.DrugSortMode
+import com.example.ui.components.AovAnalyticsCard
+import com.example.ui.components.ChronicChurnWarningCard
 import com.example.ui.components.EmptyLedgerState
 import com.example.ui.components.GmailCircleAvatar
 import com.example.ui.components.GmailLabelChip
 import com.example.ui.components.HorizontalStatBar
+import com.example.ui.components.NearExpiryWarningCard
 import com.example.ui.components.PeriodComparisonCard
 import com.example.ui.components.RankMedalAvatar
 import com.example.ui.components.RepurchaseRingGauge
@@ -85,6 +88,8 @@ fun DashboardScreen(
     onOpenDrugDetail: (Long) -> Unit,
     onOpenAllRankings: (DrugSortMode) -> Unit,
     onOpenSlowMoving: () -> Unit,
+    onOpenNearExpiry: () -> Unit,
+    onOpenChronicChurn: () -> Unit,
     onQuickMarkTodayPromo: () -> Unit,
     onAddPromotion: () -> Unit,
     onEditPromotion: (StorePromotionEntity) -> Unit,
@@ -184,7 +189,12 @@ fun DashboardScreen(
             }
         }
 
-        // 4A. Store Promotions Log & Sales Lift Effectiveness (门店活动记录与增效分析)
+        // 4A. Full-Horizon AOV Analytics (本周/本月/本年客单价 & 历周/历月/历年客单价)
+        item(key = "aov_analytics") {
+            AovAnalyticsCard(aov = snapshot.aovAnalytics)
+        }
+
+        // 4B. Store Promotions Log & Sales Lift Effectiveness (门店活动记录与增效分析)
         item(key = "store_promotions") {
             StorePromotionCard(
                 overview = snapshot.promotionOverview,
@@ -196,12 +206,31 @@ fun DashboardScreen(
             )
         }
 
-        // 4B. Period Comparison: 同月比 / 环比 / 同年比 (可指定某年某月或指定某年)
+        // 4C. Period Comparison: 同月比 / 环比 / 同年比 (可指定某年某月或指定某年)
         item(key = "period_comparison") {
             val rawRecords = remember(snapshot.enrichedPurchases) {
                 snapshot.enrichedPurchases.map { it.record }
             }
             PeriodComparisonCard(records = rawRecords)
+        }
+
+        // 4D. Near-Expiry Drug Warning (近效期预警)
+        item(key = "near_expiry_warning") {
+            NearExpiryWarningCard(
+                nearExpiryDrugs = snapshot.nearExpiryDrugs,
+                nearExpiryStockValue = snapshot.nearExpiryStockValue,
+                onClickDrug = onOpenDrugDetail,
+                onViewAllNearExpiry = onOpenNearExpiry
+            )
+        }
+
+        // 4E. Chronic Disease Customer Churn Warning (慢病流失预警)
+        item(key = "chronic_churn_warning") {
+            ChronicChurnWarningCard(
+                alerts = snapshot.chronicChurnAlerts,
+                onClickCustomer = onOpenCustomerDetail,
+                onViewAllChurn = onOpenChronicChurn
+            )
         }
 
         // 5. Dual Leaderboards: 单品销量排行榜 & 单品销售金额排行榜

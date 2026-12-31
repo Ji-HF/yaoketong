@@ -40,6 +40,8 @@ data class DrugEntity(
     val standardDosageDays: Int = 28,
     val stockQuantity: Int = 50,
     val minStockThreshold: Int = 15,
+    val batchNumber: String = "",
+    val expiryDateMillis: Long? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
